@@ -356,6 +356,34 @@ export const getLegacyRecoveryCandidate = async (): Promise<LegacyRecoveryCandid
     };
 };
 
+/** Remove only the known legacy task and memo records; current split stores stay untouched. */
+export const deleteLegacyRecoveryData = async (): Promise<void> => {
+    const storage = getLocalStorage();
+    const database = await openDatabase();
+    if (database.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+        await new Promise<void>((resolve, reject) => {
+            const transaction = database.transaction(LEGACY_STORE_NAME, 'readwrite');
+            const store = transaction.objectStore(LEGACY_STORE_NAME);
+            store.delete('timetask-storage');
+            store.delete('timetask-memos');
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => reject(transaction.error ?? new Error('Failed to delete legacy data'));
+            transaction.onabort = () => reject(transaction.error ?? new Error('Legacy data deletion was aborted'));
+        });
+    }
+
+    for (const key of [
+        'timetask-storage',
+        'timetask-memos',
+        `${FALLBACK_PREFIX}timetask-storage`,
+        `${FALLBACK_PREFIX}timetask-memos`,
+    ]) storage?.removeItem(key);
+    startupLocalRecoveryValues.task = null;
+    startupLocalRecoveryValues.memo = null;
+    startupLocalRecoveryValues.fallbackTask = null;
+    startupLocalRecoveryValues.fallbackMemo = null;
+};
+
 const LEGACY_DEFAULT_COLORS: ColorDefinition[] = [
     { id: 'color-1', colorCode: 'bg-slate-500', name: 'Default' },
     { id: 'color-2', colorCode: 'bg-red-500', name: 'Urgent' },

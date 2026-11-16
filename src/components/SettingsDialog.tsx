@@ -3,7 +3,7 @@
 import { useTaskStore } from '@/store/useTaskStore';
 import { useMemoStore } from '@/store/useMemoStore';
 import { UI_LAYER } from '@/utils/layers';
-import { X, Check, Save, Upload, Download, Settings, Palette, Clock, RotateCcw } from 'lucide-react';
+import { X, Check, Save, Upload, Download, Settings, Palette, Clock, RotateCcw, Trash2 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useNotification } from '@/hooks/useNotification';
 import { Bell, BellOff, Info } from 'lucide-react';
@@ -11,6 +11,7 @@ import { validateImportData } from '@/utils/validate';
 import {
     getLegacyRecoveryCandidate,
     getPersistedValue,
+    deleteLegacyRecoveryData,
     type LegacyRecoveryCandidate,
 } from '@/store/indexedDbStorage';
 
@@ -184,6 +185,23 @@ export function SettingsDialog() {
         mergeRecoveredMemos(legacyRecovery.memoState);
         setHasRecoveredLegacy(true);
         alert('旧保存データを統合しました。内容を確認してから画面を再読み込みしてください。');
+    };
+
+    const removeLegacyData = async () => {
+        if (!legacyRecovery) return;
+        downloadLegacyRecovery();
+        const confirmed = window.confirm(
+            '復旧元データのバックアップをダウンロードしましたか？\n\n' +
+            '確認後、旧LocalStorageと旧IndexedDBにある復旧元だけを削除します。現在のタスク・メモは削除されません。',
+        );
+        if (!confirmed) return;
+        try {
+            await deleteLegacyRecoveryData();
+            setLegacyRecovery(null);
+            alert('旧データを削除しました。現在のタスク・メモはそのままです。');
+        } catch {
+            alert('旧データを削除できませんでした。別のタブを閉じてから、もう一度お試しください。');
+        }
     };
 
     return (
@@ -400,6 +418,13 @@ export function SettingsDialog() {
                                         {hasRecoveredLegacy ? 'もう一度統合' : 'データを復旧'}
                                     </button>
                                 </div>
+                                <button
+                                    onClick={removeLegacyData}
+                                    className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-2 py-2 text-[10px] font-bold text-red-200 hover:bg-red-500/20"
+                                >
+                                    <Trash2 size={12} />
+                                    バックアップして旧データを削除
+                                </button>
                             </div>
                         )}
 
