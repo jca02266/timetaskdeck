@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from 'react';
-import { useTaskStore, Task } from '@/store/useTaskStore';
-import { useNotification } from '@/hooks/useNotification';
+import { useEffect, useMemo, useRef } from 'react';
+import { getLogicalDate, useTaskStore, Task } from '@/store/useTaskStore';
+import { syncLocalAgentSchedules, useNotification } from '@/hooks/useNotification';
 
 function checkAndAutoStart(
     tasks: Task[],
@@ -51,6 +51,12 @@ function checkAndAutoStart(
 
 export function NotificationManager() {
     const hasHydrated = useTaskStore(state => state.hasHydrated);
+    const notificationMode = useTaskStore(state => state.notificationMode);
+    const dayStartHour = useTaskStore(state => state.dayStartHour);
+    const currentTask = useTaskStore(state => state.currentTask);
+    const taskStack = useTaskStore(state => state.taskStack);
+    const backlogTasks = useTaskStore(state => state.backlogTasks);
+    const recurringTasks = useTaskStore(state => state.recurringTasks);
     const updateCurrentTime = useTaskStore(state => state.updateCurrentTime);
     const missedTaskWindowMinutes = useTaskStore(state => state.missedTaskWindowMinutes);
     const { sendNotification } = useNotification();
@@ -58,6 +64,64 @@ export function NotificationManager() {
     const lastPublishedTime = useRef<string>('');
     const hasSettled = useRef(false);
     const checkedMissedMinutes = useRef<Set<string>>(new Set());
+    const previousNotificationMode = useRef<'browser' | 'local-agent' | null>(null);
+    const schedulePayload = useMemo(() => {
+        const byId = new Map<string, { id: string; name: string; scheduledTime: string; scheduledDate?: string; scheduledDaysOfWeek?: number[] }>();
+        [...backlogTasks, ...recurringTasks, ...taskStack, ...(currentTask ? [currentTask] : [])].forEach(task => {
+            if (task.status === 'completed' || !task.scheduledTime) return;
+            const scheduledTime = task.scheduledTime.includes(':')
+                ? task.scheduledTime.split(':').map(part => part.padStart(2, '0')).join(':')
+                : task.scheduledTime.length === 4
+                    ? `${task.scheduledTime.slice(0, 2)}:${task.scheduledTime.slice(2)}`
+                    : task.scheduledTime;
+            byId.set(task.id, {
+                id: task.id,
+                name: task.name,
+                scheduledTime,
+                scheduledDate: task.scheduledDate,
+                scheduledDaysOfWeek: task.scheduledDaysOfWeek,
+            });
+        });
+        return JSON.stringify([...byId.values()]);
+    }, [backlogTasks, recurringTasks, taskStack, currentTask]);
+
+    useEffect(() => {
+        if (!hasHydrated) return;
+        const previousMode = previousNotificationMode.current;
+        previousNotificationMode.current = notificationMode;
+        if (notificationMode !== 'local-agent') {
+            if (previousMode === 'local-agent') void syncLocalAgentSchedules([]);
+            return;
+        }
+        const sync = () => {
+            const logicalDate = getLogicalDate(Date.now(), dayStartHour);
+            const logicalDateKey = `${logicalDate.getFullYear()}-${String(logicalDate.getMonth() + 1).padStart(2, '0')}-${String(logicalDate.getDate()).padStart(2, '0')}`;
+            const logicalDay = logicalDate.getDay();
+            const schedules = (JSON.parse(schedulePayload) as Array<{
+                id: string;
+                name: string;
+                scheduledTime: string;
+                scheduledDate?: string;
+                scheduledDaysOfWeek?: number[];
+            }>)
+                .filter(task =>
+                    (!task.scheduledDate || task.scheduledDate === logicalDateKey) &&
+                    (!task.scheduledDaysOfWeek?.length || task.scheduledDaysOfWeek.includes(logicalDay))
+                )
+                .map(task => {
+                    const [hours = '0'] = task.scheduledTime.split(':');
+                    const fireDate = new Date(logicalDate);
+                    if (Number(hours) < dayStartHour) fireDate.setDate(fireDate.getDate() + 1);
+                    const scheduledDate = `${fireDate.getFullYear()}-${String(fireDate.getMonth() + 1).padStart(2, '0')}-${String(fireDate.getDate()).padStart(2, '0')}`;
+                    return { ...task, scheduledDate, logicalDate: logicalDateKey };
+                });
+            void syncLocalAgentSchedules(schedules, missedTaskWindowMinutes);
+        };
+        sync();
+        // Retry after startup or agent restart, and keep the agent's snapshot fresh.
+        const retry = window.setInterval(sync, 15000);
+        return () => window.clearInterval(retry);
+    }, [hasHydrated, notificationMode, schedulePayload, dayStartHour, missedTaskWindowMinutes]);
 
     useEffect(() => {
         if (!hasHydrated) return;

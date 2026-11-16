@@ -179,6 +179,8 @@ interface TaskState {
     setDayStartHour: (hour: number) => void;
     missedTaskWindowMinutes: number;
     setMissedTaskWindowMinutes: (minutes: number) => void;
+    notificationMode: 'browser' | 'local-agent';
+    setNotificationMode: (mode: 'browser' | 'local-agent') => void;
     currentTime: string; // HH:mm
     currentDate: string; // YYYY-MM-DD
     currentDay: number; // 0-6
@@ -226,9 +228,11 @@ export const useTaskStore = create<TaskState>()(
             clearTaskLogEditRequest: () => set({ taskLogEditRequest: null }),
             dayStartHour: 5,
             missedTaskWindowMinutes: 5,
+            notificationMode: 'browser',
 
             setDayStartHour: (hour) => set({ dayStartHour: hour }),
             setMissedTaskWindowMinutes: (minutes) => set({ missedTaskWindowMinutes: minutes }),
+            setNotificationMode: (mode) => set({ notificationMode: mode }),
             currentTime: '',
             currentDate: '',
             currentDay: new Date().getDay(),

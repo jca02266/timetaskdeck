@@ -27,6 +27,8 @@ export function SettingsDialog() {
         updateColorName,
         importState,
         mergeRecoveredState,
+        notificationMode,
+        setNotificationMode,
     } = useTaskStore();
     const isSettingsOpen = activeDialog === 'settings';
 
@@ -56,10 +58,18 @@ export function SettingsDialog() {
     const handleRequestPermission = async () => {
         const result = await requestPermission();
         if (result === 'granted') {
-            sendNotification('test-perm', 'Notification Enabled', 'Testing notifications from TimeTaskDeck!');
+            const sent = await sendNotification('test-perm', 'TimeTaskDeck', '通知のテストです', true);
+            alert(sent ? 'テスト通知を送信しました。' : '通知を送信できませんでした。');
         } else {
-            alert(`Notification permission: ${result}`);
+            alert(result === 'unsupported' ? 'この環境ではブラウザー通知を利用できません。' : `通知の許可状態: ${result}`);
         }
+    };
+
+    const handleAgentTest = async () => {
+        const sent = await sendNotification(`agent-test-${Date.now()}`, 'TimeTaskDeck', 'PowerShellエージェントのテスト通知です', true);
+        alert(sent
+            ? 'ローカル通知エージェントへ送信しました。Windowsに通知が表示されるか確認してください。'
+            : 'エージェントに接続できません。READMEのPowerShellサンプルを起動してください。');
     };
 
     if (!isSettingsOpen) return null;
@@ -273,37 +283,67 @@ export function SettingsDialog() {
                             <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Notifications</h3>
                         </div>
                         <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl p-4 space-y-4 hover:border-slate-600 transition-colors">
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <p className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                                        System Notifications
-                                        {permission === 'granted' ? (
-                                            <span className="text-[9px] bg-green-500/20 text-green-400 px-1.5 py-0.5 rounded-full border border-green-500/30">Active</span>
-                                        ) : (
-                                            <span className="text-[9px] bg-red-500/20 text-red-100 px-1.5 py-0.5 rounded-full border border-red-500/30">Inactive</span>
-                                        )}
-                                    </p>
-                                    <p className="text-[10px] text-slate-500 mt-0.5">Permission is required for task alerts</p>
-                                </div>
-                                <button
-                                    onClick={handleRequestPermission}
-                                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${permission === 'granted'
-                                        ? 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
-                                        : 'bg-blue-600 text-white border-blue-500 hover:bg-blue-500 shadow-[0_0_15px_rgba(37,99,235,0.4)]'
-                                        }`}
-                                >
-                                    {permission === 'granted' ? <Bell size={12} /> : <BellOff size={12} />}
-                                    <span>{permission === 'granted' ? 'Test Alert' : 'Enable'}</span>
-                                </button>
+                            <div className="space-y-2">
+                                <label className="flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-900/50 p-3 cursor-pointer">
+                                    <input
+                                        type="radio"
+                                        name="notification-mode"
+                                        checked={notificationMode === 'browser'}
+                                        onChange={() => setNotificationMode('browser')}
+                                        className="mt-0.5 accent-blue-500"
+                                    />
+                                    <span>
+                                        <span className="block text-xs font-bold text-slate-200">ブラウザー通知</span>
+                                        <span className="block text-[10px] text-slate-500 mt-0.5">ブラウザーの通知許可を使います。</span>
+                                    </span>
+                                </label>
+                                <label className="flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-900/50 p-3 cursor-pointer">
+                                    <input
+                                        type="radio"
+                                        name="notification-mode"
+                                        checked={notificationMode === 'local-agent'}
+                                        onChange={() => setNotificationMode('local-agent')}
+                                        className="mt-0.5 accent-blue-500"
+                                    />
+                                    <span>
+                                        <span className="block text-xs font-bold text-slate-200">ローカル通知エージェント（Windows）</span>
+                                        <span className="block text-[10px] text-slate-500 mt-0.5">READMEのPowerShellサンプルを起動しておく必要があります。</span>
+                                    </span>
+                                </label>
                             </div>
-                            {permission !== 'granted' && (
-                                <div className="flex items-start gap-2 p-2 bg-blue-500/5 rounded-lg border border-blue-500/10">
-                                    <Info size={12} className="text-blue-400 mt-0.5 shrink-0" />
-                                    <p className="text-[10px] text-slate-400 leading-normal italic">
-                                        If not working, please check your browser/system notification settings for this site.
-                                    </p>
+                            {notificationMode === 'browser' ? (
+                                <div className="flex items-center justify-between gap-3">
+                                    <div>
+                                        <p className="text-[10px] text-slate-400">
+                                            {permission === 'granted' ? 'ブラウザー通知は許可されています。' : permission === 'unsupported' ? 'この環境ではブラウザー通知を利用できません。' : `許可状態: ${permission}`}
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={handleRequestPermission}
+                                        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border bg-blue-600 text-white border-blue-500 hover:bg-blue-500"
+                                    >
+                                        {permission === 'granted' ? <Bell size={12} /> : <BellOff size={12} />}
+                                        <span>{permission === 'granted' ? 'テスト通知' : '許可してテスト'}</span>
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="flex items-center justify-between gap-3">
+                                    <p className="text-[10px] text-slate-400">エージェントの起動後に接続テストを実行できます。</p>
+                                    <button
+                                        onClick={handleAgentTest}
+                                        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border bg-blue-600 text-white border-blue-500 hover:bg-blue-500"
+                                    >
+                                        <Bell size={12} />
+                                        <span>接続テスト</span>
+                                    </button>
                                 </div>
                             )}
+                            <div className="flex items-start gap-2 p-2 bg-blue-500/5 rounded-lg border border-blue-500/10">
+                                <Info size={12} className="text-blue-400 mt-0.5 shrink-0" />
+                                <p className="text-[10px] text-slate-400 leading-normal">
+                                    ローカルエージェント方式では、TimeTaskDeckを開いている間に発生した通知をWindowsの通知領域へ送ります。
+                                </p>
+                            </div>
                         </div>
                     </section>
 

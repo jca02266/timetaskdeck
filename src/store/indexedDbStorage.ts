@@ -41,6 +41,7 @@ type PersistedTaskState = {
     isMemoMinimized?: boolean;
     dayStartHour?: number;
     missedTaskWindowMinutes?: number;
+    notificationMode?: 'browser' | 'local-agent';
     currentTime?: string;
     currentDate?: string;
     currentDay?: number;
@@ -262,6 +263,7 @@ const normalizeTaskState = (state: PersistedTaskState = {}): NormalizedTaskState
         isMemoMinimized: state.isMemoMinimized ?? false,
         dayStartHour: state.dayStartHour ?? 5,
         missedTaskWindowMinutes: state.missedTaskWindowMinutes ?? 5,
+        notificationMode: state.notificationMode === 'local-agent' ? 'local-agent' : 'browser',
         currentTime: state.currentTime ?? '',
         currentDate: state.currentDate ?? '',
         currentDay: state.currentDay ?? new Date().getDay(),
