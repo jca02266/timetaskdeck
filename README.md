@@ -81,8 +81,15 @@ $notifyIcon.Icon = [System.Drawing.SystemIcons]::Information
 $notifyIcon.Visible = $true
 $notifyIcon.Text = 'TimeTaskDeck notification agent'
 $taskDeckUrl = 'https://time-task-deck.netlify.app/'
-$notifyIcon.add_BalloonTipClicked({ Start-Process 'https://time-task-deck.netlify.app/' })
-function Show-TimeTaskNotification($title, $body) {
+$script:pendingTaskStarts = [System.Collections.Generic.Queue[string]]::new()
+$script:currentNotificationTaskId = $null
+$notifyIcon.add_BalloonTipClicked({
+    if ($script:currentNotificationTaskId) {
+        $script:pendingTaskStarts.Enqueue($script:currentNotificationTaskId)
+    }
+})
+function Show-TimeTaskNotification($title, $body, $taskId = $null) {
+    $script:currentNotificationTaskId = $taskId
     $notifyIcon.ShowBalloonTip(5000, $title, "$taskDeckUrl`n$body", [System.Windows.Forms.ToolTipIcon]::Info)
 }
 $scheduledTasks = @()
@@ -119,6 +126,13 @@ try {
                 if ($request[0] -eq 'OPTIONS' -and $allowOrigin -ne 'null') {
                     $status = '204 No Content'
                     $responseBody = ''
+                } elseif ($request[0] -eq 'GET' -and $request[1] -eq '/command' -and $allowOrigin -ne 'null') {
+                    if ($script:pendingTaskStarts.Count -gt 0) {
+                        $taskId = $script:pendingTaskStarts.Dequeue()
+                        $responseBody = ConvertTo-Json -Compress @{ taskId = $taskId }
+                    } else {
+                        $responseBody = '{}'
+                    }
                 } elseif ($request[0] -eq 'POST' -and $allowOrigin -ne 'null') {
                     $length = 0
                     if ($headers.ContainsKey('content-length')) { [void][int]::TryParse($headers['content-length'], [ref]$length) }
@@ -146,7 +160,7 @@ try {
                     $responseBody = '{"ok":false}'
                 }
 
-                $cors = "Access-Control-Allow-Origin: $allowOrigin`r`nAccess-Control-Allow-Methods: POST, OPTIONS`r`nAccess-Control-Allow-Headers: content-type`r`nAccess-Control-Allow-Private-Network: true`r`nVary: Origin`r`n"
+                $cors = "Access-Control-Allow-Origin: $allowOrigin`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: content-type`r`nAccess-Control-Allow-Private-Network: true`r`nVary: Origin`r`n"
                 $bodyOut = [System.Text.Encoding]::UTF8.GetBytes($responseBody)
                 $headOut = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`n$cors`r`nContent-Type: application/json; charset=utf-8`r`nContent-Length: $($bodyOut.Length)`r`nConnection: close`r`n`r`n")
                 $stream.Write($headOut, 0, $headOut.Length)
@@ -167,7 +181,7 @@ try {
             if ($ageMinutes -lt 0 -or $ageMinutes -ge ($missedTaskWindowMinutes + 1)) { continue }
             $occurrence = "$($task.id)|$($task.logicalDate)|$($task.scheduledTime)"
             if ($notifiedOccurrences.ContainsKey($occurrence)) { continue }
-            Show-TimeTaskNotification ([string]$task.name) '予定時刻です。通知をクリックしてTimeTaskDeckを開きます。'
+            Show-TimeTaskNotification ([string]$task.name) '通知をクリックすると、このタスクを開始します。' ([string]$task.id)
             $notifiedOccurrences[$occurrence] = $true
         }
         Start-Sleep -Milliseconds 500
@@ -179,4 +193,4 @@ try {
 }
 ```
 
-通知本文にはTimeTaskDeckのURLを表示し、通知バルーンをクリックするとそのURLを既定のブラウザーで開きます。これはクリック可能な本文内リンクではなく、バルーン全体のクリック動作です。起動時や予定変更時に、TimeTaskDeckは **Day Start Hourで定義される当日分だけ** を `/schedule` へ送ります。曜日指定もその論理日の曜日で判定します。日付をまたぐ時刻は、当日の時間帯内にある実際のカレンダー日時へ変換して渡します。同じタスクの同じ論理日・時刻の通知は、エージェントが二重表示しません。エージェントが稼働している間はブラウザーを閉じても同期済み予定を監視します。ブラウザーを閉じている間に行った変更は、次回起動時に同期されます。エージェントは通知だけを行い、タスクの自動開始はブラウザーを開いている間だけ実行されます。ログイン時の自動起動は行いません。`NotifyIcon.ShowBalloonTip` による表示はWindowsの通知領域の設定に従います。
+通知バルーンをクリックすると、エージェントが対象タスクの ID をキューに入れます。アプリが開いている間は1秒ごとに `/command` を確認し、指示を受け取ったタブで対象タスクを開始します。そのため、通知クリックでブラウザーのタブは開きません。クリック時にアプリが閉じていた場合は、指示はエージェントが終了するまでメモリ上に保留され、次にアプリを開いたときに処理されます。起動時や予定変更時に、TimeTaskDeckは **Day Start Hourで定義される当日分だけ** を `/schedule` へ送ります。曜日指定もその論理日の曜日で判定します。日付をまたぐ時刻は、当日の時間帯内にある実際のカレンダー日時へ変換して渡します。同じタスクの同じ論理日・時刻の通知は、エージェントが二重表示しません。エージェントが稼働している間はブラウザーを閉じても同期済み予定を監視します。ブラウザーを閉じている間に行った変更は、次回起動時に同期されます。タスクの自動開始はブラウザーを開いている間だけ実行されます。ログイン時の自動起動は行いません。`NotifyIcon.ShowBalloonTip` による表示はWindowsの通知領域の設定に従います。

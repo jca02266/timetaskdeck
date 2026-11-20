@@ -39,6 +39,7 @@ function checkAndAutoStart(
 
         // Re-read fresh state before each move to avoid stale captures
         const fresh = useTaskStore.getState();
+        if (fresh.currentTask?.recurringTaskId === task.id) return;
         if (fresh.backlogTasks.some(t => t.id === task.id)) {
             fresh.pickFromBacklog(task.id);
         } else if (fresh.recurringTasks.some(t => t.id === task.id)) {
@@ -47,6 +48,18 @@ function checkAndAutoStart(
             fresh.moveTaskToLocation(task.id, 'current');
         }
     });
+}
+
+function startScheduledTask(taskId: string) {
+    const state = useTaskStore.getState();
+    if (state.currentTask?.id === taskId) return;
+    if (state.backlogTasks.some(task => task.id === taskId)) {
+        state.pickFromBacklog(taskId);
+    } else if (state.recurringTasks.some(task => task.id === taskId)) {
+        state.startRecurringTask(taskId);
+    } else if (state.taskStack.some(task => task.id === taskId)) {
+        state.moveTaskToLocation(taskId, 'current');
+    }
 }
 
 export function NotificationManager() {
@@ -65,6 +78,36 @@ export function NotificationManager() {
     const hasSettled = useRef(false);
     const checkedMissedMinutes = useRef<Set<string>>(new Set());
     const previousNotificationMode = useRef<'browser' | 'local-agent' | null>(null);
+
+    // The running app tab polls the local agent for notification click commands.
+    // This keeps the command in this tab and avoids opening another browser tab.
+    useEffect(() => {
+        if (!hasHydrated || notificationMode !== 'local-agent') return;
+        let stopped = false;
+        let polling = false;
+
+        const poll = async () => {
+            if (polling || stopped) return;
+            polling = true;
+            try {
+                const response = await fetch('http://127.0.0.1:8765/command', { cache: 'no-store' });
+                if (!response.ok) return;
+                const command = await response.json() as { taskId?: string };
+                if (!stopped && command.taskId) startScheduledTask(command.taskId);
+            } catch {
+                // The local agent may not be running; retry on the next poll.
+            } finally {
+                polling = false;
+            }
+        };
+
+        void poll();
+        const interval = window.setInterval(() => void poll(), 1000);
+        return () => {
+            stopped = true;
+            window.clearInterval(interval);
+        };
+    }, [hasHydrated, notificationMode]);
     const schedulePayload = useMemo(() => {
         const byId = new Map<string, { id: string; name: string; scheduledTime: string; scheduledDate?: string; scheduledDaysOfWeek?: number[] }>();
         [...backlogTasks, ...recurringTasks, ...taskStack, ...(currentTask ? [currentTask] : [])].forEach(task => {
