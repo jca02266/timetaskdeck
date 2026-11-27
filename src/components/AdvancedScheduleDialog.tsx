@@ -174,6 +174,7 @@ export function AdvancedScheduleDialog({
                             onChange={timeInput.setValue}
                             onKeyDown={handleKeyDown}
                             variant="dialog"
+                            autoFocus
                         />
                     </div>
 
