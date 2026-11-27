@@ -164,26 +164,14 @@ export function useTaskLog() {
         : aggregatedLogs;
 
     const handleCopy = async () => {
-        let text = `Task Activity Log - ${format(selectedDate, 'yyyy-MM-dd')} (${viewMode === 'timeline' ? 'Timeline' : 'Aggregated'})\n\n`;
-        if (viewMode === 'timeline') {
-            text += `Task Name\tStartTime\tEndTime\tDuration (HH:mm)\tRounded (15m)\tStatus\n`;
-            dataToDisplay.forEach(log => {
-                const start = format(log.startTime, 'HH:mm');
-                const end = log.endTime ? format(log.endTime, 'HH:mm') : '--:--';
-                const dur = formatDurationHHmm(log.duration);
-                const rounded = formatRoundedDecimal(log.duration);
-                const status = log.status === 'running' ? 'Running' : log.status;
-                text += `${log.name}\t${start}\t${end}\t${dur}\t${rounded}\t${status}\n`;
-            });
-        } else {
-            text += `Task Name\tTotal Duration (HH:mm)\tRounded (15m)\tStatus\n`;
-            dataToDisplay.forEach(log => {
-                const dur = formatDurationHHmm(log.duration);
-                const rounded = formatRoundedDecimal(log.duration);
-                const status = log.status === 'running' ? 'Running' : '';
-                text += `${log.name}\t${dur}\t${rounded}\t${status}\n`;
-            });
-        }
+        let text = `Task Activity Log - ${format(selectedDate, 'yyyy-MM-dd')} (Aggregated)\n\n`;
+        text += `Task Name\tTotal Duration (HH:mm)\tRounded (15m)\tStatus\n`;
+        aggregatedLogs.forEach(log => {
+            const dur = formatDurationHHmm(log.duration);
+            const rounded = formatRoundedDecimal(log.duration);
+            const status = log.status === 'running' ? 'Running' : '';
+            text += `${log.name}\t${dur}\t${rounded}\t${status}\n`;
+        });
         try {
             await navigator.clipboard.writeText(text);
             setCopied(true);
